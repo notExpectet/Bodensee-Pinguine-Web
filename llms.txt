@@ -1,0 +1,26 @@
+# Bodensee Pinguine (bopi)
+
+> Schülerteam der Roboter-AG Markdorf am Bodensee (Baden-Württemberg). Die Bodensee Pinguine bauen und programmieren autonome Fußballroboter für die RoboCup Junior Soccer Liga. Website: https://bopi.team
+
+## Fakten
+
+- Name: Bodensee Pinguine, kurz „bopi“
+- Website: https://bopi.team
+- Kontakt: mail@bopi.team
+- Gehört zu: Roboter-AG Markdorf (https://markdorf-robotics.de)
+- Wettbewerb: RoboCup Junior Soccer (https://junior.robocup.org)
+- Erfolg: 1. Platz in Weil der Stadt
+
+## Unser Roboter
+
+Selbst konstruiert und 3D-gedruckt, elf Baugruppen:
+- Drei Motoren mit Getriebe im 120-Grad-Abstand und Omni-Räder: fährt in jede Richtung, auch seitwärts
+- IR-Ballsensor: erkennt die Richtung des Infrarot-Balls
+- Vier Ultraschallsensoren: messen Abstände zu den Wänden und bestimmen so die Position auf dem Feld
+- Mainboard mit Mikrocontroller, Akku in der Mitte für tiefen Schwerpunkt
+- Ballmulde zum Führen des Balls, Tragegriff laut Regelwerk
+
+## Seiten
+
+- [Startseite](https://bopi.team/): Team, interaktives 3D-Modell des Roboters, Sponsoren, Kontakt
+- [Galerie](https://bopi.team/galerie/): Fotos von Wettbewerben
