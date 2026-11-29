@@ -46,10 +46,10 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
 <script>
 (function () {
   /* Ablauf (Sekunden):
-     0–0.9 Taktik-Labor · 0.5–1 Roboter werden 3D · 0.9–1.9 Oberfläche fliegt weg · 1.4–2.2 Banden wachsen
-     1.7–3.6 Eintauchen · 3.6–5 Roboter im Spiel · 5–9 Spiel steht, Bauteile · 9–11.2 Kamera zur Fotoposition
-     11.2–12.2 Überblenden ins Foto · ab 13.8 Logo */
-  var END = 16;
+     0–1.4 Taktik-Labor · 0.9–1.7 Roboter werden 3D · 1.4–3.3 Oberfläche fliegt weg · 2.4–3.8 Feld bekommt Licht
+     2.6–3.8 Banden wachsen · 2.6–5.8 Eintauchen · bis 6.7 Roboter im Spiel · 6.7–12.7 Spiel steht, Bauteile
+     12.7–16.2 Kamera zur Fotoposition · 16.2–17.8 Überblenden ins Foto · ab 19.8 Logo */
+  var END = 23, FREEZE = 2.6 + 3.3 / 0.8;
   var stageEl = document.getElementById('stage'), labEl = document.getElementById('lab');
   var tagEl = document.getElementById('tag'), photoEl = document.getElementById('photo');
   var endEl = document.getElementById('end'), replay = document.getElementById('replay');
@@ -81,8 +81,8 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     if (g <= KICK) return held;
     return held.lerp(new THREE.Vector3(HW + 0.04, 0, 0), outCubic(seg(g, KICK, KICK_END)));
   }
-  // Spielzeit: läuft ab 1.7 s, steht von 5 bis 9 s
-  function gameTime(T) { return T < 1.7 ? 0 : T < 5 ? T - 1.7 : T < 9 ? 3.3 : 3.3 + (T - 9); }
+  // Spielzeit: läuft ab 2.6 s (etwas langsamer als echt), steht von FREEZE bis 12.7 s
+  function gameTime(T) { return T < 2.6 ? 0 : T < FREEZE ? (T - 2.6) * 0.8 : T < 12.7 ? 3.3 : 3.3 + (T - 12.7) * 0.8; }
 
   /* ---------- Bauteile ---------- */
   var PARTS = [
@@ -98,13 +98,13 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     { id: 'mulde', match: /ballmulde/, name: 'Ballmulde', out: 5 },
     { id: 'frame', match: /./, up: 0 }
   ];
-  var SHOW = ['wheels', 'motors', 'ir', 'ultra', 'main', 'akku'], SHOW_A = 5.6, SHOW_SLOT = 0.5;
+  var SHOW = ['wheels', 'motors', 'ir', 'ultra', 'main', 'akku'], SHOW_A = 7.7, SHOW_SLOT = 0.72;
   function byName(id) { return PARTS.filter(function (p) { return p.id === id; })[0].name; }
 
   /* ---------- Laden: Taktik-Labor (echte Oberfläche) + Modell ---------- */
-  var doc, renderer, scene, camera, sun, ours, theirs, ball, mat, matMat, walls = [], meshes = [], groups = {};
+  var doc, renderer, scene, camera, sun, ours, theirs, ball, backdrop, floor, walls = [], meshes = [], groups = {}, fieldMats = [];
   var flyers = [], labCanvas, header;
-  var pending = 2;
+  var pending = 3;
   function done() { if (--pending === 0) start(); }
   function fail(msg) { document.getElementById('loading').textContent = msg; }
 
@@ -136,20 +136,31 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xffffff, 6, 16);
-    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xbfc3ca, 0.45));
-    sun = new THREE.DirectionalLight(0xffffff, 0.8);
-    sun.position.set(-0.4, 3, 0.8); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
+    var pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+    scene.add(new THREE.HemisphereLight(0xfff8ee, 0x6b6f76, 0.35));
+    sun = new THREE.DirectionalLight(0xfff1dc, 1.0);
+    sun.position.set(-0.7, 2.6, 1.1); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 7; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.002;
     var sc = sun.shadow.camera; sc.left = sc.bottom = -1.2; sc.right = sc.top = 1.2; sc.near = 0.5; sc.far = 6;
     scene.add(sun);
     camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.01, 30);
 
     // Spielfeld: gleiche Maße und Farben wie im Labor (draw()), unbeleuchtet, damit es pixelgleich ist
-    function flatMat(c) { return new THREE.MeshBasicMaterial({ color: new THREE.Color(c).convertSRGBToLinear(), toneMapped: false }); }
+    // Feldmaterial: anfangs nur Eigenfarbe (pixelgleich zum Labor), danach echtes Licht, Schatten und Teppichstruktur
+    var noise = (function () {
+      var n = doc.createElement('canvas'); n.width = n.height = 256; var g = n.getContext('2d'), d = g.createImageData(256, 256);
+      for (var i = 0; i < d.data.length; i += 4) { var q = 110 + Math.random() * 145; d.data[i] = d.data[i + 1] = d.data[i + 2] = q; d.data[i + 3] = 255; }
+      g.putImageData(d, 0, 0);
+      var tx = new THREE.CanvasTexture(n); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(90, 90); return tx;
+    })();
+    function flatMat(c) {
+      var col = new THREE.Color(c).convertSRGBToLinear();
+      var m = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: col, emissiveIntensity: 1, roughness: 0.95, roughnessMap: noise, bumpMap: noise, bumpScale: 0.0006, envMapIntensity: 0.4, toneMapped: false });
+      fieldMats.push({ m: m, c: col }); return m;
+    }
     function lit(c, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: new THREE.Color(c).convertSRGBToLinear(), roughness: 0.8, envMapIntensity: 0.3 }, o || {})); }
-    function flat(geo, m, x, z, y) { var f = new THREE.Mesh(geo, m); f.rotation.x = -Math.PI / 2; f.position.set(x, y, z); scene.add(f); return f; }
+    function flat(geo, m, x, z, y) { var f = new THREE.Mesh(geo, m); f.rotation.x = -Math.PI / 2; f.position.set(x, y, z); f.receiveShadow = true; scene.add(f); return f; }
     function rect(x0, z0, x1, z1, m, y) { return flat(new THREE.PlaneGeometry(x1 - x0, z1 - z0), m, (x0 + x1) / 2, (z0 + z1) / 2, y); }
     var hw = 0.91, hh = 0.61, c = 0.099, gw = 0.225, gd = 0.074, t = 0.016, WALL = 0.14;
     var BLACK = flatMat(0x0b0b0b), WHITE = flatMat(0xffffff), INK = flatMat(0x000000);
@@ -171,12 +182,23 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     });
     flat(new THREE.RingGeometry(0.295, 0.305, 128), INK, 0, 0, 0.0015);
     [[0, 0], [-0.46, 0.23], [-0.46, -0.23], [0.46, 0.23], [0.46, -0.23]].forEach(function (p) { flat(new THREE.CircleGeometry(0.011, 24), INK, p[0], p[1], 0.0015); });
-    // Schatten auf Feld und Boden
-    var catcher = flat(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({ opacity: 0.22 }), 0, 0, 0.002);
-    catcher.receiveShadow = true;
+    // Hallenboden und unscharfer Hintergrund, blenden beim Eintauchen ein
+    // Boden läuft zum Rand weich aus, dahinter beginnt der Hintergrund
+    var fade = doc.createElement('canvas'); fade.width = fade.height = 128;
+    var fg = fade.getContext('2d'), grd = fg.createRadialGradient(64, 64, 40, 64, 64, 64);
+    grd.addColorStop(0, '#fff'); grd.addColorStop(1, '#000'); fg.fillStyle = grd; fg.fillRect(0, 0, 128, 128);
+    floor = flat(new THREE.CircleGeometry(7.9, 64), lit(0x46484d, { roughness: 0.85, transparent: true, opacity: 0, depthWrite: false, alphaMap: new THREE.CanvasTexture(fade) }), 0, 0, -0.004);
+    floor.renderOrder = -2;
+    var bgTex = new THREE.TextureLoader().load('hintergrund.webp', function () {
+      done();
+    }, null, function () { done(); });
+    bgTex.encoding = THREE.sRGBEncoding;
+    backdrop = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 4, 64, 1, true),
+      new THREE.MeshBasicMaterial({ map: bgTex, side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    backdrop.position.y = 1.6; backdrop.renderOrder = -3; scene.add(backdrop);
 
     // Banden und Tore wachsen später aus dem Boden
-    var WB = lit(0x0b0b0b);
+    var WB = lit(0x111112, { roughness: 0.55, envMapIntensity: 0.6 });
     function wall(x0, z0, x1, z1, m) {
       var b = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 1, z1 - z0), m);
       b.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); b.userData.h = WALL;
@@ -201,13 +223,13 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     ball.castShadow = true; scene.add(ball);
     ours = new THREE.Group(); theirs = new THREE.Group(); scene.add(ours, theirs);
 
-    // Graue Kartenfläche des Labors liegt jetzt in 3D unter dem Feld (die Karte selbst wird durchsichtig)
-    matMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf4f4f5).convertSRGBToLinear(), toneMapped: false, transparent: true, depthWrite: false });
 
     labCanvas = doc.getElementById('field');
     header = doc.querySelector('header');
-    doc.querySelector('.canvaswrap').style.background = 'transparent';
-    var list = doc.querySelectorAll('.brand, .score, .clock, .ctrl > *:not(.sr), .stagebar > *:not(.sr), .hint, .canvaswrap, aside');
+    // Rahmen und graue Fläche um das Spielfeld weg, das Feld steht frei
+    var wrap = doc.querySelector('.canvaswrap');
+    wrap.style.background = 'transparent'; wrap.style.borderColor = 'transparent';
+    var list = doc.querySelectorAll('.brand, .score, .clock, .ctrl > *:not(.sr), .stagebar > *:not(.sr), .hint, aside');
     var rnd = mulberry(5);
     flyers = Array.prototype.map.call(list, function (el) { return { el: el, r: rnd() }; });
     setupView();
@@ -228,20 +250,11 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     var h = H / (2 * Math.tan(camera.fov * Math.PI / 360) * k);
     var cx = (W / 2 - fx) / k, cz = (H / 2 - fy) / k;
     TOP = { p: new THREE.Vector3(cx, h, cz), t: new THREE.Vector3(cx, 0, cz), up: new THREE.Vector3(0, 0, -1), fov: 30 };
-    // Kartenfläche an derselben Stelle wie die Labor-Karte
-    var wr = doc.querySelector('.canvaswrap').getBoundingClientRect(), rad = 10 / k;
-    var x0 = (wr.left - W / 2) / k + cx, x1 = (wr.right - W / 2) / k + cx, z0 = (wr.top - H / 2) / k + cz, z1 = (wr.bottom - H / 2) / k + cz;
-    var s = new THREE.Shape();
-    s.moveTo(x0 + rad, -z0); s.lineTo(x1 - rad, -z0); s.quadraticCurveTo(x1, -z0, x1, -z0 - rad); s.lineTo(x1, -z1 + rad); s.quadraticCurveTo(x1, -z1, x1 - rad, -z1);
-    s.lineTo(x0 + rad, -z1); s.quadraticCurveTo(x0, -z1, x0, -z1 + rad); s.lineTo(x0, -z0 - rad); s.quadraticCurveTo(x0, -z0, x0 + rad, -z0);
-    if (mat) scene.remove(mat);
-    mat = new THREE.Mesh(new THREE.ShapeGeometry(s, 8), matMat); mat.rotation.x = -Math.PI / 2; mat.position.y = -0.001; mat.renderOrder = -1;
-    scene.add(mat);
     flyers.forEach(function (f) {
       var b = f.el.getBoundingClientRect(), cxp = (b.left + b.right) / 2 / W, cyp = (b.top + b.bottom) / 2 / H;
       f.dir = cxp < 0.5 ? -1 : 1; f.dy = cyp - 0.5;
       // außen zuerst, dann nach innen; leicht zufällig versetzt
-      f.start = 0.9 + (1 - Math.abs(cxp - 0.5) * 2) * 0.4 + f.r * 0.12;
+      f.start = 1.4 + (1 - Math.abs(cxp - 0.5) * 2) * 0.7 + f.r * 0.2;
     });
   }
 
@@ -286,16 +299,16 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
   function chase(R) { return pose(R.clone().add(new THREE.Vector3(-0.55, 0.28, 0.4)), R.clone().add(new THREE.Vector3(0.12, 0.03, 0)), 36); }
   var A0 = Math.atan2(0.4, -0.55);
   function orbit(R, T) {
-    var a = A0 - (T - 5) * 0.34, r = 0.66;
+    var a = A0 - (T - FREEZE) * 0.26, r = 0.66;
     return pose(R.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.27, Math.sin(a) * r)), R.clone().add(new THREE.Vector3(0, 0.12, 0)), 32);
   }
   function camPose(T, R) {
-    if (T < 1.7) return TOP;
-    if (T < 3.6) return blend(TOP, chase(R), ease(seg(T, 1.7, 3.6)));
-    if (T < 5) return chase(R);
-    if (T < 5.8) return blend(chase(R), orbit(R, T), ease(seg(T, 5, 5.8)));
-    if (T < 9) return orbit(R, T);
-    if (T < 11.2) return blend(orbit(R, T), PHOTO, ease(seg(T, 9, 11.2)));
+    if (T < 2.6) return TOP;
+    if (T < 5.8) return blend(TOP, chase(R), ease(seg(T, 2.6, 5.8)));
+    if (T < FREEZE) return chase(R);
+    if (T < FREEZE + 1.2) return blend(chase(R), orbit(R, T), ease(seg(T, FREEZE, FREEZE + 1.2)));
+    if (T < 12.7) return orbit(R, T);
+    if (T < 16.2) return blend(orbit(R, T), PHOTO, ease(seg(T, 12.7, 16.2)));
     return PHOTO;
   }
 
@@ -303,16 +316,18 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
   var v = new THREE.Vector3();
   function frame(T) {
     // Oberfläche: Spielfeld-Zeichnung blendet in 3D über, alles andere fliegt links und rechts vorbei
-    labCanvas.style.opacity = (1 - ease(seg(T, 0.5, 1.0))).toFixed(3);
-    header.style.borderBottomColor = 'rgba(228,228,231,' + (1 - ease(seg(T, 0.9, 1.3))).toFixed(3) + ')';
+    labCanvas.style.opacity = (1 - ease(seg(T, 0.9, 1.7))).toFixed(3);
+    header.style.borderBottomColor = 'rgba(228,228,231,' + (1 - ease(seg(T, 1.4, 2))).toFixed(3) + ')';
     flyers.forEach(function (f) {
-      var p = clamp((T - f.start) / 0.6), e = p * p * p;
+      var p = clamp((T - f.start) / 1.2), e = Math.pow(p, 2.2);
       f.el.style.transform = p <= 0 ? 'translateZ(0)' :
         'perspective(900px) translate3d(' + (f.dir * e * W * 0.9).toFixed(1) + 'px,' + (f.dy * e * H * 0.5).toFixed(1) + 'px,' + (e * 520).toFixed(1) + 'px) rotateY(' + (-f.dir * e * 55).toFixed(1) + 'deg)';
       f.el.style.opacity = (1 - clamp((p - 0.55) / 0.45)).toFixed(3);
     });
-    matMat.opacity = 1 - ease(seg(T, 1.0, 1.7));
-    var wg = outCubic(seg(T, 1.4, 2.2));
+    var L = ease(seg(T, 2.4, 3.8));
+    fieldMats.forEach(function (f) { f.m.color.copy(f.c).multiplyScalar(L * 0.55); f.m.emissiveIntensity = 1 - L; });
+    floor.material.opacity = backdrop.material.opacity = ease(seg(T, 2.8, 4.6));
+    var wg = outCubic(seg(T, 2.6, 3.8));
     walls.forEach(function (b) { b.visible = wg > 0.01; b.scale.y = Math.max(wg, 0.01) * b.userData.h; b.position.y = b.scale.y / 2; });
 
     var g = gameTime(T);
@@ -326,7 +341,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     ball.rotation.set(B.z / 0.037, 0, -B.x / 0.037);
 
     // Bauteile kurz auseinander ziehen und nacheinander hervorheben
-    var ex = ease(seg(T, 5.2, 5.8)) * (1 - ease(seg(T, 8.5, 9.1))) * 0.55;
+    var ex = ease(seg(T, 7, 7.9)) * (1 - ease(seg(T, 12, 12.9))) * 0.55;
     var cur = Math.floor((T - SHOW_A) / SHOW_SLOT), within = (T - SHOW_A) / SHOW_SLOT - cur;
     var active = T >= SHOW_A && cur < SHOW.length ? SHOW[cur] : null;
     var env = active ? Math.sin(Math.PI * clamp(within)) : 0;
@@ -349,10 +364,10 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
     }
     tagEl.style.opacity = env.toFixed(3);
 
-    photoEl.style.opacity = ease(seg(T, 11.2, 12.2)).toFixed(3);
-    photoEl.style.transform = 'scale(' + (1 + 0.05 * seg(T, 11.2, 15)) + ')';
-    endEl.style.opacity = ease(seg(T, 13.8, 14.6)).toFixed(3);
-    endEl.firstElementChild.style.transform = 'translateY(' + (1 - ease(seg(T, 13.9, 15))) * 2 + 'cqw)';
+    photoEl.style.opacity = ease(seg(T, 16.2, 17.8)).toFixed(3);
+    photoEl.style.transform = 'scale(' + (1 + 0.05 * ease(seg(T, 16.2, 21))) + ')';
+    endEl.style.opacity = ease(seg(T, 19.8, 21)).toFixed(3);
+    endEl.firstElementChild.style.transform = 'translateY(' + (1 - ease(seg(T, 19.9, 21.4))) * 2 + 'cqw)';
     replay.classList.toggle('show', T >= END - 1);
   }
 
