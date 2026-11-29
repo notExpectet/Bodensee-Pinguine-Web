@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Faszination Technik | Bodensee Pinguine</title>
+<title>Bodensee Pinguine</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.png" type="image/png">
 <style>
@@ -15,9 +15,7 @@ body { display: grid; place-items: center; }
 /* feste 16:9-Bühne wie ein Video */
 .stage { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; overflow: hidden; background: #fff; container-type: size; }
 .stage > * { position: absolute; inset: 0; }
-canvas { width: 100%; height: 100%; display: block; }
-.title { display: grid; place-items: center; pointer-events: none; }
-.title span { font-size: 8.4cqw; font-weight: 700; letter-spacing: -0.035em; line-height: 1; white-space: nowrap; }
+iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: none; }
 .tag { inset: auto; left: 0; top: 0; pointer-events: none; font-size: 1.5cqw; font-weight: 600; color: var(--ink); background: rgba(255,255,255,0.86); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: .5em 1em; border-radius: 980px; box-shadow: 0 4px 16px rgba(0,0,0,0.1); white-space: nowrap; opacity: 0; }
 .photo { width: 100%; height: 100%; object-fit: cover; opacity: 0; }
 .end { display: grid; place-content: center; justify-items: center; gap: 2.4cqw; background: #fff; opacity: 0; }
@@ -32,10 +30,9 @@ canvas { width: 100%; height: 100%; display: block; }
 </head>
 <body>
 <div class="stage" id="stage">
-  <canvas id="c"></canvas>
+  <iframe id="lab" title="Taktik-Labor" tabindex="-1" aria-hidden="true"></iframe>
   <img class="photo" id="photo" src="foto.webp" alt="Unser Team am Spielfeld">
   <div class="tag" id="tag"></div>
-  <div class="title" id="title" aria-hidden="true"><span>Faszination Technik</span></div>
   <div class="end" id="end">
     <div class="brand"><img src="/bilder/logo.svg" alt="" width="64" height="77"><h1>Bodensee Pinguine</h1></div>
     <button type="button" id="replay">Nochmal ansehen ›</button>
@@ -49,116 +46,45 @@ canvas { width: 100%; height: 100%; display: block; }
 <script>
 (function () {
   /* Ablauf (Sekunden):
-     0–2.6 Taktik-Labor · 2.6–6 Eintauchen, Oberfläche zerfällt · 6–8.2 Roboter im Spiel
-     8.2–14 Spiel eingefroren, Bauteile · 14–17 Kamera zur Fotoposition · 17–18.4 Überblenden ins Foto · ab 21.5 Logo */
-  var END = 26;
-  var stageEl = document.getElementById('stage');
-  var titleEl = document.getElementById('title'), tagEl = document.getElementById('tag');
-  var photoEl = document.getElementById('photo'), endEl = document.getElementById('end'), replay = document.getElementById('replay');
+     0–0.9 Taktik-Labor · 0.5–1 Roboter werden 3D · 0.9–1.9 Oberfläche fliegt weg · 1.4–2.2 Banden wachsen
+     1.7–3.6 Eintauchen · 3.6–5 Roboter im Spiel · 5–9 Spiel steht, Bauteile · 9–11.2 Kamera zur Fotoposition
+     11.2–12.2 Überblenden ins Foto · ab 13.8 Logo */
+  var END = 16;
+  var stageEl = document.getElementById('stage'), labEl = document.getElementById('lab');
+  var tagEl = document.getElementById('tag'), photoEl = document.getElementById('photo');
+  var endEl = document.getElementById('end'), replay = document.getElementById('replay');
 
   function clamp(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
   function ease(x) { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); }
+  function outCubic(x) { x = clamp(x); return 1 - Math.pow(1 - x, 3); }
   function seg(T, a, b) { return clamp((T - a) / (b - a)); }
 
-  /* ---------- Renderer & Szene ---------- */
-  var renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.outputEncoding = THREE.sRGBEncoding;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-  var scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xffffff);
-  scene.fog = new THREE.Fog(0xffffff, 6, 16);
-  var pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xbfc3ca, 0.45));
-  var sun = new THREE.DirectionalLight(0xffffff, 0.8);
-  sun.position.set(-0.6, 3, 1.2); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
-  var sc = sun.shadow.camera; sc.left = sc.bottom = -1.2; sc.right = sc.top = 1.2; sc.near = 0.5; sc.far = 6;
-  scene.add(sun);
-
-  var camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.01, 30);
-  scene.add(camera);
-
-  /* ---------- Spielfeld (Maße wie im Taktik-Labor, Meter) ---------- */
-  function mat(c, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: new THREE.Color(c).convertSRGBToLinear(), roughness: 0.85, envMapIntensity: 0.3 }, o || {})); }
-  function box(w, h, d, m, x, y, z) {
-    var b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z);
-    b.castShadow = b.receiveShadow = true; scene.add(b); return b;
-  }
-  function flat(geo, m, x, z, y) { var f = new THREE.Mesh(geo, m); f.rotation.x = -Math.PI / 2; f.position.set(x || 0, y || 0.002, z || 0); f.receiveShadow = true; scene.add(f); return f; }
-  var BLACK = mat(0x151517), WHITE = mat(0xffffff), GREEN = mat(0x1f9e48);
-  var HX = 0.91, HZ = 0.6165, GX = 0.896, GZ = 0.601, BEV = 0.11, GOAL = 0.237, DEPTH = 0.074, WALL = 0.14;
-
-  flat(new THREE.PlaneGeometry(40, 40), mat(0xf5f5f7), 0, 0, -0.006);
-  box(HX * 2, 0.01, HZ * 2, BLACK, 0, -0.005, 0);
-  var s = new THREE.Shape();
-  s.moveTo(-GX + BEV, -GZ); s.lineTo(GX - BEV, -GZ); s.lineTo(GX, -GZ + BEV); s.lineTo(GX, GZ - BEV);
-  s.lineTo(GX - BEV, GZ); s.lineTo(-GX + BEV, GZ); s.lineTo(-GX, GZ - BEV); s.lineTo(-GX, -GZ + BEV);
-  flat(new THREE.ShapeGeometry(s), GREEN, 0, 0, 0.001);
-  // Linien: Strafräume, Mittelkreis, Anstoßpunkte, gestrichelte Mittellinie
-  [-1, 1].forEach(function (sd) {
-    var x0 = sd * GX, x1 = sd * (GX - 0.30);
-    flat(new THREE.PlaneGeometry(0.30, 0.011), WHITE, (x0 + x1) / 2, -0.374);
-    flat(new THREE.PlaneGeometry(0.30, 0.011), WHITE, (x0 + x1) / 2, 0.374);
-    flat(new THREE.PlaneGeometry(0.011, 0.759), WHITE, x1, 0);
-    [-1, 1].forEach(function (sz) { flat(new THREE.CircleGeometry(0.009, 20), BLACK, sd * 0.452, sz * 0.226); });
-  });
-  flat(new THREE.RingGeometry(0.296, 0.304, 128), BLACK, 0, 0);
-  for (var zz = -GZ + 0.02; zz < GZ; zz += 0.06) flat(new THREE.PlaneGeometry(0.004, 0.03), WHITE, -0.02, zz + 0.015);
-  // Wände mit Lücken für die Tore
-  box(HX * 2 + 0.04, WALL, 0.02, BLACK, 0, WALL / 2, -HZ - 0.01);
-  box(HX * 2 + 0.04, WALL, 0.02, BLACK, 0, WALL / 2, HZ + 0.01);
-  [-1, 1].forEach(function (sd) {
-    var len = HZ - GOAL;
-    box(0.02, WALL, len, BLACK, sd * (HX + 0.01), WALL / 2, -(GOAL + len / 2));
-    box(0.02, WALL, len, BLACK, sd * (HX + 0.01), WALL / 2, GOAL + len / 2);
-    var gm = mat(sd > 0 ? 0xf5d90a : 0x2a4bff, { roughness: 0.6 });
-    var bx = sd * (HX + DEPTH);
-    box(0.016, WALL, GOAL * 2 + 0.032, gm, bx + sd * 0.008, WALL / 2, 0);
-    box(DEPTH, WALL, 0.016, gm, sd * (HX + DEPTH / 2), WALL / 2, -GOAL - 0.008);
-    box(DEPTH, WALL, 0.016, gm, sd * (HX + DEPTH / 2), WALL / 2, GOAL + 0.008);
-    box(DEPTH, 0.01, GOAL * 2, BLACK, sd * (HX + DEPTH / 2), -0.005, 0);
-  });
-
-  var ball = new THREE.Mesh(new THREE.SphereGeometry(0.037, 32, 16), mat(0xff5a1f, { roughness: 0.45, emissive: 0x401000 }));
-  ball.castShadow = true; scene.add(ball);
-
-  /* ---------- Spielzüge (Spielzeit g in s, Positionen in m) ---------- */
-  function path(keys) {
-    return { t: keys.map(function (k) { return k[0]; }),
-      c: new THREE.CatmullRomCurve3(keys.map(function (k) { return new THREE.Vector3(k[1], 0, k[2]); }), false, 'centripetal') };
-  }
-  function at(p, g) {
-    var t = p.t, n = t.length;
-    if (g <= t[0]) return p.c.points[0].clone();
-    if (g >= t[n - 1]) return p.c.points[n - 1].clone();
+  /* ---------- Spielzüge (Spielzeit g in s, Positionen in m; 3D: x = Labor-x, z = −Labor-y) ---------- */
+  function keys(k) { return { t: k.map(function (a) { return a[0]; }), p: k.map(function (a) { return new THREE.Vector3(a[1], 0, a[2]); }) }; }
+  function curve(path) { path.c = new THREE.CatmullRomCurve3(path.p, false, 'centripetal'); return path; }
+  function at(path, g) {
+    var t = path.t, n = t.length;
+    if (g <= t[0]) return path.p[0].clone();
+    if (g >= t[n - 1]) return path.p[n - 1].clone();
     for (var i = 0; g > t[i + 1]; i++);
-    return p.c.getPoint((i + (g - t[i]) / (t[i + 1] - t[i])) / (n - 1));
+    return path.c.getPoint((i + (g - t[i]) / (t[i + 1] - t[i])) / (n - 1));
   }
-  var BLUE = path([[0, -0.204, 0], [0.8, -0.10, 0], [2, 0.12, 0.22], [3.3, 0.35, 0.30], [4.5, 0.50, 0.12], [5.2, 0.56, 0.02], [6.4, 0.66, -0.04], [7.2, 0.72, 0], [9, 0.74, 0]]);
-  var YELLOW = path([[0, 0.446, 0], [1.4, 0.34, -0.04], [2.6, 0.40, -0.10], [3.3, 0.45, 0.0], [4.5, 0.66, -0.12], [5.2, 0.70, -0.18], [6.4, 0.74, -0.28], [9, 0.70, -0.30]]);
-  var KICK = 7.2, KICK_END = 7.75;
-  function heading(p, g) {
-    var a = at(p, g - 0.05), b = at(p, g + 0.05);
-    var d = b.sub(a); return d.lengthSq() < 1e-6 ? null : d.normalize();
-  }
+  var BLUE = keys([[0, -0.204, 0], [0.52, -0.10, 0], [1.3, 0.12, 0.22], [2.15, 0.35, 0.30], [2.9, 0.50, 0.12], [3.4, 0.56, 0.02], [4.15, 0.66, -0.04], [4.7, 0.72, 0], [6, 0.74, 0]]);
+  var YELLOW = keys([[0, 0.446, 0], [0.9, 0.34, -0.04], [1.7, 0.40, -0.10], [2.15, 0.45, 0.0], [2.9, 0.66, -0.12], [3.4, 0.70, -0.18], [4.15, 0.74, -0.28], [6, 0.70, -0.30]]);
+  var KICK = 4.7, KICK_END = 5.05, HW = 0.91;
+  function heading(path, g) { var d = at(path, g + 0.04).sub(at(path, g - 0.04)); return d.lengthSq() < 1e-7 ? null : d.normalize(); }
   var lastHead = new THREE.Vector3(1, 0, 0);
   function ballAt(g) {
-    if (g < 0.8) return new THREE.Vector3(0, 0, 0);
-    var hk = heading(BLUE, Math.min(g, KICK - 0.06)) || lastHead;
+    if (g < BLUE.t[1]) return new THREE.Vector3(0, 0, 0);
+    var hk = heading(BLUE, Math.min(g, KICK - 0.05)) || lastHead;
     var held = at(BLUE, Math.min(g, KICK)).add(hk.clone().multiplyScalar(0.1));
     if (g <= KICK) return held;
-    return held.lerp(new THREE.Vector3(HX + 0.04, 0, 0), 1 - Math.pow(1 - seg(g, KICK, KICK_END), 3));
+    return held.lerp(new THREE.Vector3(HW + 0.04, 0, 0), outCubic(seg(g, KICK, KICK_END)));
   }
-  // Spielzeit: läuft ab 3 s, steht von 8.2 bis 14 s
-  function gameTime(T) { return T < 3 ? 0 : T < 8.2 ? T - 3 : T < 14 ? 5.2 : 5.2 + (T - 14); }
+  // Spielzeit: läuft ab 1.7 s, steht von 5 bis 9 s
+  function gameTime(T) { return T < 1.7 ? 0 : T < 5 ? T - 1.7 : T < 9 ? 3.3 : 3.3 + (T - 9); }
 
-  /* ---------- Roboter ---------- */
+  /* ---------- Bauteile ---------- */
   var PARTS = [
     { id: 'ultra', match: /ultraschall/, name: 'Ultraschallsensoren', up: 11, out: 4 },
     { id: 'ir', match: /ir_?platine/, name: 'IR-Ballsensor', up: 3 },
@@ -172,31 +98,164 @@ canvas { width: 100%; height: 100%; display: block; }
     { id: 'mulde', match: /ballmulde/, name: 'Ballmulde', out: 5 },
     { id: 'frame', match: /./, up: 0 }
   ];
-  // Reihenfolge der gezeigten Bauteile während das Spiel steht
-  var SHOW = ['wheels', 'motors', 'ir', 'ultra', 'main', 'akku'];
-  var SHOW_A = 9.3, SHOW_SLOT = 0.75;
-  var ACCENT = new THREE.Color(0x0071e3);
-  var ours = new THREE.Group(), theirs = new THREE.Group(); scene.add(ours, theirs);
-  var meshes = [], groups = {}, oursRoot = null;
-  function ring(color) {
-    var r = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.005, 8, 64), mat(color, { roughness: 0.5 }));
-    r.rotation.x = Math.PI / 2; r.position.y = 0.006; return r;
-  }
-  ours.add(ring(0x2a4bff)); theirs.add(ring(0xf5d90a));
+  var SHOW = ['wheels', 'motors', 'ir', 'ultra', 'main', 'akku'], SHOW_A = 5.6, SHOW_SLOT = 0.5;
+  function byName(id) { return PARTS.filter(function (p) { return p.id === id; })[0].name; }
 
-  var ready = false;
+  /* ---------- Laden: Taktik-Labor (echte Oberfläche) + Modell ---------- */
+  var doc, renderer, scene, camera, sun, ours, theirs, ball, mat, matMat, walls = [], meshes = [], groups = {};
+  var flyers = [], labCanvas, header;
+  var pending = 2;
+  function done() { if (--pending === 0) start(); }
+  function fail(msg) { document.getElementById('loading').textContent = msg; }
+
+  try { sessionStorage.setItem('bopi-auth', '1'); } catch (e) {}
+  labEl.addEventListener('load', function () {
+    try { sessionStorage.removeItem('bopi-auth'); } catch (e) {}
+    doc = labEl.contentDocument;
+    if (!doc || !doc.getElementById('field')) return fail('Taktik-Labor konnte nicht geladen werden.');
+    doc.documentElement.setAttribute('data-theme', 'light');
+    // Spuren und Ultraschall-Linien aus
+    ['showTrail', 'showSens'].forEach(function (id) { doc.getElementById(id).checked = false; });
+    build();
+    done();
+  });
+  labEl.src = '/taktik/';
+
+  /* ---------- 3D im Labor-Dokument, direkt unter der Oberfläche ---------- */
+  function build() {
+    var cv = doc.createElement('canvas');
+    cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none';
+    doc.body.insertBefore(cv, doc.body.firstChild);
+    // WebGL1-Kontext: three prüft WebGL2 per instanceof, und das schlägt über Dokumentgrenzen fehl
+    renderer = new THREE.WebGLRenderer({ canvas: cv, context: cv.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true }) });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0xffffff, 0);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0xffffff, 6, 16);
+    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xbfc3ca, 0.45));
+    sun = new THREE.DirectionalLight(0xffffff, 0.8);
+    sun.position.set(-0.4, 3, 0.8); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 4; sun.shadow.bias = -0.0005;
+    var sc = sun.shadow.camera; sc.left = sc.bottom = -1.2; sc.right = sc.top = 1.2; sc.near = 0.5; sc.far = 6;
+    scene.add(sun);
+    camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.01, 30);
+
+    // Spielfeld: gleiche Maße und Farben wie im Labor (draw()), unbeleuchtet, damit es pixelgleich ist
+    function flatMat(c) { return new THREE.MeshBasicMaterial({ color: new THREE.Color(c).convertSRGBToLinear(), toneMapped: false }); }
+    function lit(c, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: new THREE.Color(c).convertSRGBToLinear(), roughness: 0.8, envMapIntensity: 0.3 }, o || {})); }
+    function flat(geo, m, x, z, y) { var f = new THREE.Mesh(geo, m); f.rotation.x = -Math.PI / 2; f.position.set(x, y, z); scene.add(f); return f; }
+    function rect(x0, z0, x1, z1, m, y) { return flat(new THREE.PlaneGeometry(x1 - x0, z1 - z0), m, (x0 + x1) / 2, (z0 + z1) / 2, y); }
+    var hw = 0.91, hh = 0.61, c = 0.099, gw = 0.225, gd = 0.074, t = 0.016, WALL = 0.14;
+    var BLACK = flatMat(0x0b0b0b), WHITE = flatMat(0xffffff), INK = flatMat(0x000000);
+    rect(-hw - t, -hh - t, hw + t, hh + t, BLACK, 0);
+    rect(-hw - gd - t, -gw - t, -hw, gw + t, BLACK, 0);
+    rect(hw, -gw - t, hw + gd + t, gw + t, BLACK, 0);
+    var s = new THREE.Shape();
+    [[-hw + c, hh], [hw - c, hh], [hw, hh - c], [hw, gw], [hw + gd, gw], [hw + gd, -gw], [hw, -gw], [hw, -hh + c], [hw - c, -hh], [-hw + c, -hh],
+     [-hw, -hh + c], [-hw, -gw], [-hw - gd, -gw], [-hw - gd, gw], [-hw, gw], [-hw, hh - c]].forEach(function (p, i) { s[i ? 'lineTo' : 'moveTo'](p[0], p[1]); });
+    flat(new THREE.ShapeGeometry(s), flatMat(0x21ae4c), 0, 0, 0.0005);   // Shape liegt in x/y, nach Drehung y → −z (wie im Labor)
+    rect(-hw - gd, -gw, -hw, gw, flatMat(0x3438ff), 0.001);
+    rect(hw, -gw, hw + gd, gw, flatMat(0xffee00), 0.001);
+    var lw = 0.018, ph = 0.375, pd = 0.30;
+    [-1, 1].forEach(function (sg) {
+      var xi = sg * (hw - pd);
+      rect(Math.min(sg * hw, xi - sg * lw / 2), ph - lw / 2, Math.max(sg * hw, xi - sg * lw / 2), ph + lw / 2, WHITE, 0.0015);
+      rect(Math.min(sg * hw, xi - sg * lw / 2), -ph - lw / 2, Math.max(sg * hw, xi - sg * lw / 2), -ph + lw / 2, WHITE, 0.0015);
+      rect(xi - lw / 2, -ph - lw / 2, xi + lw / 2, ph + lw / 2, WHITE, 0.0015);
+    });
+    flat(new THREE.RingGeometry(0.295, 0.305, 128), INK, 0, 0, 0.0015);
+    [[0, 0], [-0.46, 0.23], [-0.46, -0.23], [0.46, 0.23], [0.46, -0.23]].forEach(function (p) { flat(new THREE.CircleGeometry(0.011, 24), INK, p[0], p[1], 0.0015); });
+    // Schatten auf Feld und Boden
+    var catcher = flat(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({ opacity: 0.22 }), 0, 0, 0.002);
+    catcher.receiveShadow = true;
+
+    // Banden und Tore wachsen später aus dem Boden
+    var WB = lit(0x0b0b0b);
+    function wall(x0, z0, x1, z1, m) {
+      var b = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 1, z1 - z0), m);
+      b.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); b.userData.h = WALL;
+      b.castShadow = b.receiveShadow = true; scene.add(b); walls.push(b);
+    }
+    wall(-hw - t, -hh - t, hw + t, -hh, WB); wall(-hw - t, hh, hw + t, hh + t, WB);
+    [-1, 1].forEach(function (sg) {
+      var xo = sg > 0 ? hw : -hw - t, gm = lit(sg > 0 ? 0xffee00 : 0x3438ff, { roughness: 0.6 });
+      wall(xo, -hh, xo + t, -gw, WB); wall(xo, gw, xo + t, hh, WB);
+      var x0 = sg > 0 ? hw : -hw - gd - t, x1 = sg > 0 ? hw + gd + t : -hw;
+      var bx0 = sg > 0 ? hw + gd : -hw - gd - t;
+      wall(bx0, -gw - t, bx0 + t, gw + t, WB);
+      wall(x0, -gw - t, x1, -gw, WB); wall(x0, gw, x1, gw + t, WB);
+      // farbige Innenseiten
+      var ix = sg > 0 ? hw + gd - 0.003 : -hw - gd;
+      wall(ix, -gw, ix + 0.003, gw, gm);
+      wall(Math.min(sg * hw, sg * (hw + gd)), -gw, Math.max(sg * hw, sg * (hw + gd)), -gw + 0.003, gm);
+      wall(Math.min(sg * hw, sg * (hw + gd)), gw - 0.003, Math.max(sg * hw, sg * (hw + gd)), gw, gm);
+    });
+
+    ball = new THREE.Mesh(new THREE.SphereGeometry(0.037, 32, 16), lit(0x262626, { roughness: 0.4, emissive: new THREE.Color(0xff5a1f).convertSRGBToLinear(), emissiveIntensity: 0.1 }));
+    ball.castShadow = true; scene.add(ball);
+    ours = new THREE.Group(); theirs = new THREE.Group(); scene.add(ours, theirs);
+
+    // Graue Kartenfläche des Labors liegt jetzt in 3D unter dem Feld (die Karte selbst wird durchsichtig)
+    matMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf4f4f5).convertSRGBToLinear(), toneMapped: false, transparent: true, depthWrite: false });
+
+    labCanvas = doc.getElementById('field');
+    header = doc.querySelector('header');
+    doc.querySelector('.canvaswrap').style.background = 'transparent';
+    var list = doc.querySelectorAll('.brand, .score, .clock, .ctrl > *:not(.sr), .stagebar > *:not(.sr), .hint, .canvaswrap, aside');
+    var rnd = mulberry(5);
+    flyers = Array.prototype.map.call(list, function (el) { return { el: el, r: rnd() }; });
+    setupView();
+  }
+  function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  /* ---------- Draufsicht exakt auf das Labor-Spielfeld legen ---------- */
+  var TOP, W = 1, H = 1;
+  function setupView() {
+    flyers.forEach(function (f) { f.el.style.transform = ''; });
+    W = stageEl.clientWidth; H = stageEl.clientHeight;
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    // wie resize() im Labor: Feld 182 × 122 cm + Tore (2 × 7,4 cm) + 12 cm Rand, mittig im Canvas
+    var r = labCanvas.getBoundingClientRect(), v = { s: Math.min(r.width / 208.8, r.height / 134), cx: r.width / 2, cy: r.height / 2 };
+    var k = v.s * 100;                                  // Pixel pro Meter
+    var fx = r.left + v.cx, fy = r.top + v.cy;          // Feldmitte auf dem Bildschirm
+    var h = H / (2 * Math.tan(camera.fov * Math.PI / 360) * k);
+    var cx = (W / 2 - fx) / k, cz = (H / 2 - fy) / k;
+    TOP = { p: new THREE.Vector3(cx, h, cz), t: new THREE.Vector3(cx, 0, cz), up: new THREE.Vector3(0, 0, -1), fov: 30 };
+    // Kartenfläche an derselben Stelle wie die Labor-Karte
+    var wr = doc.querySelector('.canvaswrap').getBoundingClientRect(), rad = 10 / k;
+    var x0 = (wr.left - W / 2) / k + cx, x1 = (wr.right - W / 2) / k + cx, z0 = (wr.top - H / 2) / k + cz, z1 = (wr.bottom - H / 2) / k + cz;
+    var s = new THREE.Shape();
+    s.moveTo(x0 + rad, -z0); s.lineTo(x1 - rad, -z0); s.quadraticCurveTo(x1, -z0, x1, -z0 - rad); s.lineTo(x1, -z1 + rad); s.quadraticCurveTo(x1, -z1, x1 - rad, -z1);
+    s.lineTo(x0 + rad, -z1); s.quadraticCurveTo(x0, -z1, x0, -z1 + rad); s.lineTo(x0, -z0 - rad); s.quadraticCurveTo(x0, -z0, x0 + rad, -z0);
+    if (mat) scene.remove(mat);
+    mat = new THREE.Mesh(new THREE.ShapeGeometry(s, 8), matMat); mat.rotation.x = -Math.PI / 2; mat.position.y = -0.001; mat.renderOrder = -1;
+    scene.add(mat);
+    flyers.forEach(function (f) {
+      var b = f.el.getBoundingClientRect(), cxp = (b.left + b.right) / 2 / W, cyp = (b.top + b.bottom) / 2 / H;
+      f.dir = cxp < 0.5 ? -1 : 1; f.dy = cyp - 0.5;
+      // außen zuerst, dann nach innen; leicht zufällig versetzt
+      f.start = 0.9 + (1 - Math.abs(cxp - 0.5) * 2) * 0.4 + f.r * 0.12;
+    });
+  }
+
+  /* ---------- Modell ---------- */
   new THREE.GLTFLoader().load('/modell/Roboter.glb', function (gltf) {
     var root = gltf.scene;
     var all = new THREE.Box3().setFromObject(root), mid = all.getCenter(new THREE.Vector3());
-    // Ballmulde zeigt nach vorne: Modell so drehen, dass vorne = +x
     var mb = new THREE.Box3();
     root.traverse(function (o) { if (o.isMesh && /ballmulde/.test((o.name || '').toLowerCase())) mb.expandByObject(o); });
     var front = mb.isEmpty() ? new THREE.Vector3(1, 0, 0) : mb.getCenter(new THREE.Vector3()).sub(mid);
-    var holder = new THREE.Group(); holder.rotation.y = Math.atan2(front.z, front.x);
+    var holder = new THREE.Group(); holder.rotation.y = Math.atan2(front.z, front.x);   // Ballmulde nach +x
     root.position.set(-mid.x, -all.min.y, -mid.z);
     holder.add(root);
     var copy = holder.clone(true);
-    ours.add(holder); theirs.add(copy); oursRoot = root;
     root.updateMatrixWorld(true);
     var tmp = new THREE.Box3(), c = new THREE.Vector3();
     root.traverse(function (o) {
@@ -208,55 +267,18 @@ canvas { width: 100%; height: 100%; display: block; }
       var dir = new THREE.Vector3(c.x, 0, c.z); dir.length() > 0.005 ? dir.normalize() : dir.set(0, 0, 0);
       var off = part.off || [0, 0, 0];
       o.userData = { part: part.id, base: o.position.clone(),
+        // Stangen und Griff nicht aus dem Bild fliegen lassen
         off: new THREE.Vector3(off[0] + dir.x * (part.out || 0), off[1] + Math.min(part.up || 0, 16), off[2] + dir.z * (part.out || 0)).divideScalar(100) };
       meshes.push(o); (groups[part.id] = groups[part.id] || []).push(o);
     });
     copy.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
-    ready = true;
-    document.getElementById('loading').style.opacity = '0';
-    start();
-  }, null, function () { document.getElementById('loading').textContent = 'Modell konnte nicht geladen werden.'; });
-
-  /* ---------- Taktik-Labor als Kacheln vor der Kamera ---------- */
-  var COLS = 32, ROWS = 18, D = 0.3, FOV0 = 40;
-  var tiles = [], tileGroup = new THREE.Group(); camera.add(tileGroup);
-  var uiTex = new THREE.TextureLoader().load('taktik.webp');
-  uiTex.encoding = THREE.sRGBEncoding;
-  (function () {
-    var H = 2 * D * Math.tan(FOV0 * Math.PI / 360), W = H * 16 / 9, tw = W / COLS, th = H / ROWS;
-    var rnd = mulberry(7);
-    for (var y = 0; y < ROWS; y++) for (var x = 0; x < COLS; x++) {
-      var g = new THREE.PlaneGeometry(tw * 1.003, th * 1.003), uv = g.attributes.uv;
-      for (var i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i)) / COLS, 1 - (y + 1 - uv.getY(i)) / ROWS);
-      var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: uiTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
-      m.renderOrder = 10;
-      var px = (x + 0.5) / COLS * 1600, py = (y + 0.5) / ROWS * 900;
-      // Zerfall startet am blauen Roboter (462, 490 px im Screenshot) und läuft nach außen
-      var dist = Math.hypot(px - 462, py - 490) / 1600;
-      m.userData = { bx: -W / 2 + (x + 0.5) * tw, by: H / 2 - (y + 0.5) * th, delay: dist * 1.5 + rnd() * 0.25,
-        rx: (rnd() - 0.5) * 5, ry: (rnd() - 0.5) * 5, dx: (px - 462) / 1600, dy: (490 - py) / 900 };
-      m.position.set(m.userData.bx, m.userData.by, -D);
-      tileGroup.add(m); tiles.push(m);
-    }
-  })();
-  function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-  function updateTiles(T) {
-    tileGroup.visible = T < 6.2;
-    tiles.forEach(function (m) {
-      var u = m.userData, p = clamp((T - 2.6 - u.delay) / 1.1), e = p * p;
-      m.position.set(u.bx + u.dx * e * 0.25, u.by + u.dy * e * 0.15, -D + e * (D + 0.02));
-      m.rotation.set(u.rx * e, u.ry * e, 0);
-      m.material.opacity = 1 - ease((p - 0.3) / 0.7);
-    });
-  }
+    (function add() { if (ours) { ours.add(holder); theirs.add(copy); done(); } else setTimeout(add, 50); })();
+  }, null, function () { fail('Modell konnte nicht geladen werden.'); });
 
   /* ---------- Kamerafahrt ---------- */
-  // Draufsicht so gewählt, dass das 3D-Feld genau unter dem Feld im Screenshot liegt (5,4 px/cm)
-  var TOP_H = 0.8333 / Math.tan(FOV0 * Math.PI / 360);
-  var TOP = { p: new THREE.Vector3(0.422, TOP_H, -0.074), t: new THREE.Vector3(0.422, 0, -0.074), up: new THREE.Vector3(0, 0, -1), fov: FOV0 };
-  // Blick wie auf dem Foto: von der anderen Feldseite mit langer Brennweite aufs gelbe Tor
-  var PHOTO = { p: new THREE.Vector3(-2.1, 0.75, -0.12), t: new THREE.Vector3(0.98, 0.578, -0.12), up: new THREE.Vector3(0, 1, 0), fov: 21 };
   var UP = new THREE.Vector3(0, 1, 0);
+  // Blick wie auf dem Foto: von der anderen Feldseite mit langer Brennweite aufs gelbe Tor
+  var PHOTO = { p: new THREE.Vector3(-2.1, 0.75, -0.12), t: new THREE.Vector3(0.98, 0.578, -0.12), up: UP, fov: 21 };
   function pose(p, t, fov) { return { p: p, t: t, up: UP, fov: fov }; }
   function blend(a, b, k) {
     return { p: a.p.clone().lerp(b.p, k), t: a.t.clone().lerp(b.t, k), up: a.up.clone().lerp(b.up, k).normalize(), fov: a.fov + (b.fov - a.fov) * k };
@@ -264,25 +286,39 @@ canvas { width: 100%; height: 100%; display: block; }
   function chase(R) { return pose(R.clone().add(new THREE.Vector3(-0.55, 0.28, 0.4)), R.clone().add(new THREE.Vector3(0.12, 0.03, 0)), 36); }
   var A0 = Math.atan2(0.4, -0.55);
   function orbit(R, T) {
-    var a = A0 - (T - 8.2) * 0.32, r = 0.56;
-    return pose(R.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.22, Math.sin(a) * r)), R.clone().add(new THREE.Vector3(0, 0.09, 0)), 32);
+    var a = A0 - (T - 5) * 0.34, r = 0.66;
+    return pose(R.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.27, Math.sin(a) * r)), R.clone().add(new THREE.Vector3(0, 0.12, 0)), 32);
   }
   function camPose(T, R) {
-    if (T < 2.8) return TOP;
-    if (T < 6.2) return blend(TOP, chase(R), ease(seg(T, 2.8, 6.2)));
-    if (T < 8.2) return chase(R);
-    if (T < 9.2) return blend(chase(R), orbit(R, T), ease(seg(T, 8.2, 9.2)));
-    if (T < 14) return orbit(R, T);
-    if (T < 17) return blend(orbit(R, T), PHOTO, ease(seg(T, 14, 17)));
+    if (T < 1.7) return TOP;
+    if (T < 3.6) return blend(TOP, chase(R), ease(seg(T, 1.7, 3.6)));
+    if (T < 5) return chase(R);
+    if (T < 5.8) return blend(chase(R), orbit(R, T), ease(seg(T, 5, 5.8)));
+    if (T < 9) return orbit(R, T);
+    if (T < 11.2) return blend(orbit(R, T), PHOTO, ease(seg(T, 9, 11.2)));
     return PHOTO;
   }
 
   /* ---------- ein Bild für Zeitpunkt T ---------- */
   var v = new THREE.Vector3();
   function frame(T) {
+    // Oberfläche: Spielfeld-Zeichnung blendet in 3D über, alles andere fliegt links und rechts vorbei
+    labCanvas.style.opacity = (1 - ease(seg(T, 0.5, 1.0))).toFixed(3);
+    header.style.borderBottomColor = 'rgba(228,228,231,' + (1 - ease(seg(T, 0.9, 1.3))).toFixed(3) + ')';
+    flyers.forEach(function (f) {
+      var p = clamp((T - f.start) / 0.6), e = p * p * p;
+      f.el.style.transform = p <= 0 ? 'translateZ(0)' :
+        'perspective(900px) translate3d(' + (f.dir * e * W * 0.9).toFixed(1) + 'px,' + (f.dy * e * H * 0.5).toFixed(1) + 'px,' + (e * 520).toFixed(1) + 'px) rotateY(' + (-f.dir * e * 55).toFixed(1) + 'deg)';
+      f.el.style.opacity = (1 - clamp((p - 0.55) / 0.45)).toFixed(3);
+    });
+    matMat.opacity = 1 - ease(seg(T, 1.0, 1.7));
+    var wg = outCubic(seg(T, 1.4, 2.2));
+    walls.forEach(function (b) { b.visible = wg > 0.01; b.scale.y = Math.max(wg, 0.01) * b.userData.h; b.position.y = b.scale.y / 2; });
+
     var g = gameTime(T);
     var R = at(BLUE, g), Y = at(YELLOW, g), B = ballAt(g);
     var hb = heading(BLUE, g); if (hb && g < KICK) lastHead.copy(hb);
+    if (g === 0) lastHead.set(1, 0, 0);
     ours.position.copy(R); ours.rotation.y = Math.atan2(-lastHead.z, lastHead.x);
     var toBall = B.clone().sub(Y);
     theirs.position.copy(Y); theirs.rotation.y = Math.atan2(-toBall.z, toBall.x);
@@ -290,76 +326,59 @@ canvas { width: 100%; height: 100%; display: block; }
     ball.rotation.set(B.z / 0.037, 0, -B.x / 0.037);
 
     // Bauteile kurz auseinander ziehen und nacheinander hervorheben
-    var ex = ease(seg(T, 8.6, 9.3)) * (1 - ease(seg(T, 13.6, 14.4))) * 0.55;
+    var ex = ease(seg(T, 5.2, 5.8)) * (1 - ease(seg(T, 8.5, 9.1))) * 0.55;
     var cur = Math.floor((T - SHOW_A) / SHOW_SLOT), within = (T - SHOW_A) / SHOW_SLOT - cur;
     var active = T >= SHOW_A && cur < SHOW.length ? SHOW[cur] : null;
     var env = active ? Math.sin(Math.PI * clamp(within)) : 0;
     meshes.forEach(function (m) {
       var u = m.userData;
       m.position.set(u.base.x + u.off.x * ex, u.base.y + u.off.y * ex, u.base.z + u.off.z * ex);
-      m.material.emissive.copy(ACCENT).multiplyScalar(u.part === active ? env * 0.6 : 0);
+      m.material.emissive.setRGB(0, 0.44, 0.89).multiplyScalar(u.part === active ? env * 0.6 : 0);
     });
 
     var c = camPose(T, R);
     camera.position.copy(c.p); camera.up.copy(c.up); camera.lookAt(c.t);
     if (camera.fov !== c.fov) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
-    updateTiles(T);
     renderer.render(scene, camera);
 
-    // Beschriftung am Bauteil
     if (active) {
       var b = new THREE.Box3(); groups[active].forEach(function (m) { b.expandByObject(m); });
       b.getCenter(v); v.y = b.max.y; v.project(camera);
-      var W = stageEl.clientWidth, H = stageEl.clientHeight;
       if (tagEl.textContent !== byName(active)) tagEl.textContent = byName(active);
       tagEl.style.transform = 'translate(' + ((v.x + 1) / 2 * W) + 'px,' + ((1 - v.y) / 2 * H) + 'px) translate(-50%, -150%)';
     }
     tagEl.style.opacity = env.toFixed(3);
 
-    // Schriftzug: groß und dunkel auf dem Labor, beim Eintauchen weiß und nach unten, weg fürs Logo
-    var w3d = ease(seg(T, 3, 4.2)), mv = ease(seg(T, 3.2, 4.6));
-    var tone = Math.round(29 + (255 - 29) * w3d);
-    titleEl.style.color = 'rgb(' + tone + ',' + tone + ',' + (31 + Math.round((255 - 31) * w3d)) + ')';
-    titleEl.style.textShadow = '0 0.2cqw 3cqw rgba(0,0,0,' + (0.45 * w3d).toFixed(3) + ')';
-    titleEl.style.opacity = (ease(seg(T, 0.3, 1.3)) * (1 - ease(seg(T, 20.6, 21.4)))).toFixed(3);
-    titleEl.style.transform = 'translateY(' + (mv * 34) + 'cqh) scale(' + ((0.96 + 0.04 * ease(seg(T, 0.3, 1.6))) * (1 - 0.4 * mv)) + ')';
-
-    photoEl.style.opacity = ease(seg(T, 17, 18.4)).toFixed(3);
-    photoEl.style.transform = 'scale(' + (1 + 0.05 * seg(T, 17, 22)) + ')';
-    var e = ease(seg(T, 21.3, 22.3));
-    endEl.style.opacity = e.toFixed(3);
-    endEl.firstElementChild.style.transform = 'translateY(' + (1 - ease(seg(T, 21.5, 22.9))) * 2 + 'cqw)';
-    replay.classList.toggle('show', T >= END - 2);
+    photoEl.style.opacity = ease(seg(T, 11.2, 12.2)).toFixed(3);
+    photoEl.style.transform = 'scale(' + (1 + 0.05 * seg(T, 11.2, 15)) + ')';
+    endEl.style.opacity = ease(seg(T, 13.8, 14.6)).toFixed(3);
+    endEl.firstElementChild.style.transform = 'translateY(' + (1 - ease(seg(T, 13.9, 15))) * 2 + 'cqw)';
+    replay.classList.toggle('show', T >= END - 1);
   }
-  function byName(id) { return PARTS.filter(function (p) { return p.id === id; })[0].name; }
 
   /* ---------- Wiedergabe ---------- */
-  var t0 = 0, raf = 0, params = new URLSearchParams(location.search);
+  var t0 = 0, raf = 0, now = 0, params = new URLSearchParams(location.search);
   var startAt = parseFloat(params.get('t')) || 0, paused = params.has('pause');
-  function resize() {
-    renderer.setSize(stageEl.clientWidth, stageEl.clientHeight, false);
-    if (ready) frame(Math.min(END, cur));
-  }
-  var cur = 0;
-  function loop(now) {
-    cur = Math.min(END, (now - t0) / 1000);
-    frame(cur);
-    if (cur < END) raf = requestAnimationFrame(loop);
+  function loop(ts) {
+    now = Math.min(END, (ts - t0) / 1000);
+    frame(now);
+    if (now < END) raf = requestAnimationFrame(loop);
   }
   function play(from) { cancelAnimationFrame(raf); t0 = performance.now() - from * 1000; raf = requestAnimationFrame(loop); }
   function start() {
-    resize();
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { cur = END; frame(END); return; }
-    if (paused) { cur = startAt; frame(startAt); return; }
-    play(startAt);
+    document.getElementById('loading').style.opacity = '0';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { now = END; frame(END); return; }
+    if (paused) { now = startAt; frame(startAt); return; }
+    // kurz warten, bis das Labor fertig gezeichnet ist
+    setTimeout(function () { play(startAt); }, 400);
   }
-  // Für Tests: bestimmtes Bild zeigen
-  window.seek = function (T) { cancelAnimationFrame(raf); cur = T; frame(T); };
+  window.seek = function (T) { cancelAnimationFrame(raf); now = T; frame(T); };
   replay.addEventListener('click', function () { play(0); });
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', function () { if (!renderer) return; setupView(); frame(now); });
 
   // Selbsttest: die Roboter fahren nie ineinander
-  for (var gt = 0; gt <= 9; gt += 0.05) console.assert(at(BLUE, gt).distanceTo(at(YELLOW, gt)) > 0.22, 'Roboter überlappen bei g=' + gt.toFixed(2));
+  curve(BLUE); curve(YELLOW);
+  for (var gt = 0; gt <= 6; gt += 0.05) console.assert(at(BLUE, gt).distanceTo(at(YELLOW, gt)) > 0.22, 'Roboter überlappen bei g=' + gt.toFixed(2));
 })();
 </script>
 </body>
