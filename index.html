@@ -276,7 +276,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
         </div>
         <div class="info" aria-live="polite">
           <div class="swap" id="info-swap">
-            <h3 id="info-title">Elf Baugruppen</h3>
+            <h3 id="info-title">Neun Baugruppen</h3>
             <p class="text" id="info-text">Komplett selbst konstruiert und 3D-gedruckt. Scrolle, um ihn zu zerlegen, und tippe auf ein Teil für Details.</p>
           </div>
           <p class="hint">Ziehen zum Drehen · Klick ins Leere zum Abwählen</p>
@@ -367,6 +367,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="modell/pinguin.js"></script>
 <script>
 (function () {
   /* ---------- Anmelden ----------
@@ -456,31 +457,27 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
      match: Teil des Objektnamens im GLB (Reihenfolge zählt, erster Treffer gewinnt)
      up: Versatz nach oben in der Explosionsansicht (cm), out: nach außen (cm), off: freier Versatz [x,y,z] */
   var PARTS = [
-    { id: 'ultra', match: /ultraschall/, name: 'Ultraschallsensoren', tag: 'Sensoren', up: 11, out: 4,
-      text: 'Vier Sensoren schauen nach vorne, hinten, links und rechts und messen den Abstand zu den Spielfeldwänden. Daraus berechnet der Roboter, wo auf dem Feld er gerade steht.' },
-    { id: 'ir', match: /ir_?platine/, name: 'IR-Ballsensor', tag: 'Sensor', up: 3,
-      text: 'Der Ball sendet Infrarotlicht aus. Die Sensoren auf dieser Platine messen, aus welcher Richtung es am stärksten kommt. So weiß der Roboter jederzeit, wo der Ball liegt.' },
-    { id: 'main', match: /mainboard/, name: 'Mainboard', tag: 'Gehirn', up: 16,
-      text: 'Hier läuft unser Programm. Der Mikrocontroller wertet viele Male pro Sekunde alle Sensoren aus und berechnet, wie schnell sich jeder Motor drehen muss.' },
-    { id: 'deck', match: /akkuwanne|rohr_unten|e2_deck/, name: 'Zwischenebene', tag: 'Struktur', up: 7,
-      text: 'Die zweite Ebene trägt Akku, Ultraschallsensoren und Mainboard. Abstandshalter lassen darunter Platz für die IR-Platine.' },
-    { id: 'akku', match: /akku/, name: 'Akku', tag: 'Energie', up: 7, off: [-14, 0, 0],
-      text: 'Liefert die Energie für Motoren und Elektronik. Er liegt in einer eigenen Wanne genau in der Mitte, damit der Schwerpunkt tief und zentral bleibt.' },
-    { id: 'henkel', match: /henkel/, name: 'Tragegriff', tag: 'Regelwerk', up: 21,
-      text: 'Laut Regelwerk muss man den Roboter jederzeit schnell vom Spielfeld heben können. Dafür sitzt oben der Griff.' },
-    { id: 'rods', match: /gewindestange|mutter|scheibe/, name: 'Gewindestangen', tag: 'Verbindung', up: 30,
-      text: 'Vier Messing-Gewindestangen mit Muttern halten alle Ebenen zusammen. Der Aufbau ist stabil und lässt sich zum Reparieren trotzdem schnell öffnen.' },
-    { id: 'wheels', match: /rad_nabe|rad_rollen/, name: 'Omni-Räder', tag: 'Fahrwerk', out: 7,
-      text: 'Auf jedem Rad sitzen kleine Rollen quer zur Laufrichtung. Dadurch fährt der Roboter in jede Richtung, auch seitwärts, ohne sich vorher zu drehen.' },
-    { id: 'motors', match: /getriebe|welle|motor_/, name: 'Motoren & Getriebe', tag: 'Antrieb', out: 3,
-      text: 'Drei Motoren im Abstand von 120 Grad treiben je ein Rad an. Das Getriebe macht aus schneller Drehung mehr Kraft. Durch Mischen der drei Geschwindigkeiten fährt der Roboter in jede Richtung.' },
-    { id: 'mulde', match: /ballmulde/, name: 'Ballmulde', tag: 'Ballführung', out: 5,
+    { id: 'ultra', match: /^wandler/, name: 'Ultraschallsensoren', tag: 'Sensoren', up: 9, out: 4,
+      text: 'Vier SRF08-Sensoren schauen nach vorne, hinten, links und rechts und messen den Abstand zu den Spielfeldwänden. Daraus berechnet der Roboter, wo auf dem Feld er gerade steht.' },
+    { id: 'ir', match: /^dioden/, name: 'IR-Ballsensor', tag: 'Sensor', up: 4,
+      text: 'Der Ball sendet Infrarotlicht aus. Ein Ring aus Infrarot-Sensoren rund um den Roboter misst, aus welcher Richtung es am stärksten kommt. So weiß der Roboter jederzeit, wo der Ball liegt.' },
+    { id: 'main', match: /^platinen/, name: 'Platinen', tag: 'Gehirn', up: 13,
+      text: 'Hier läuft unser Programm auf einem Teensy 4.0. Er wertet viele Male pro Sekunde alle Sensoren und den Lagesensor BNO085 aus und berechnet, wie schnell sich jeder Motor drehen muss.' },
+    { id: 'akku', match: /^akku/, name: 'Akku', tag: 'Energie', up: 6, off: [10, 0, 0],
+      text: 'Liefert die Energie für Motoren und Elektronik. Er liegt mittig und tief im Roboter, damit der Schwerpunkt niedrig bleibt.' },
+    { id: 'rods', match: /^klein/, name: 'Gewindestangen & Schrauben', tag: 'Verbindung', up: 20,
+      text: 'Messing-Gewindestangen und Schrauben halten alle Ebenen zusammen. Der Aufbau ist stabil und lässt sich zum Reparieren trotzdem schnell öffnen.' },
+    { id: 'wheels', match: /^rad_/, name: 'Omni-Räder', tag: 'Fahrwerk', out: 7,
+      text: 'Auf jedem 50-mm-Rad sitzen 18 kleine Rollen quer zur Laufrichtung. Dadurch fährt der Roboter in jede Richtung, auch seitwärts, ohne sich vorher zu drehen.' },
+    { id: 'motors', match: /^metall/, name: 'Motoren & Getriebe', tag: 'Antrieb', out: 4,
+      text: 'Drei Faulhaber-Motoren im Abstand von 120 Grad treiben je ein Rad an. Das Getriebe (15:1) macht aus schneller Drehung mehr Kraft. Durch Mischen der drei Geschwindigkeiten fährt der Roboter in jede Richtung.' },
+    { id: 'mulde', match: /^mulde/, name: 'Ballmulde', tag: 'Ballführung', out: 6,
       text: 'Die Aussparung vorne führt den Ball. So bleibt er beim Dribbeln vor dem Roboter und rollt nicht einfach weg.' },
-    { id: 'frame', match: /./, name: 'Unterbau', tag: 'Struktur', up: 0,
-      text: 'Bodenplatte, Rahmen, Seitenwände und Motorhalter, alles selbst konstruiert und 3D-gedruckt. Hier sind die Motoren verschraubt.' }
+    { id: 'frame', match: /./, name: 'Gehäuse', tag: 'Struktur', up: 0,
+      text: 'Grundplatte, Ebenen, Motorhalter und Sensorhalter, alles selbst konstruiert und 3D-gedruckt.' }
   ];
   var byId = {}; PARTS.forEach(function (p) { byId[p.id] = p; });
-  var ORDER = ['main', 'ir', 'ultra', 'akku', 'motors', 'wheels', 'mulde', 'frame', 'deck', 'rods', 'henkel'];
+  var ORDER = ['main', 'ir', 'ultra', 'akku', 'motors', 'wheels', 'mulde', 'frame', 'rods'];
 
   var swap = document.getElementById('info-swap');
   var infoTitle = document.getElementById('info-title'), infoText = document.getElementById('info-text');
@@ -540,7 +537,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
 
   var MODEL_URL = 'modell/Roboter.glb';
   new THREE.GLTFLoader().load(MODEL_URL, function (gltf) {
-    var root = gltf.scene;
+    var root = prepPinguin(gltf.scene);
     root.scale.setScalar(100); // Meter -> Zentimeter
     root.updateMatrixWorld(true);
     var tmpBox = new THREE.Box3(), center = new THREE.Vector3();
@@ -548,7 +545,8 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
     var mid = all.getCenter(new THREE.Vector3());
     root.position.set(-mid.x, -all.min.y, -mid.z);
     robot.add(root);
-    root.updateMatrixWorld(true);
+    robot.updateMatrixWorld(true);
+    var toRobot = new THREE.Matrix4().copy(robot.matrixWorld).invert();
 
     root.traverse(function (o) {
       if (!o.isMesh) return;
@@ -556,13 +554,14 @@ footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wr
       var part = PARTS.filter(function (p) { return p.match.test(n); })[0];
       o.material = o.material.clone();
       o.material.emissive = new THREE.Color(0x000000);
-      tmpBox.setFromObject(o); tmpBox.getCenter(center);
+      tmpBox.setFromObject(part.id === 'wheels' ? o.parent : o); tmpBox.getCenter(center); center.applyMatrix4(toRobot);   // Räder als Ganzes nach außen
       var dir = new THREE.Vector3(center.x, 0, center.z);
       if (dir.length() > 0.5) dir.normalize(); else dir.set(0, 0, 0);
       var off = part.off || [0, 0, 0];
-      // Explosionsversatz in Weltkoordinaten (cm), umgerechnet in lokale Koordinaten des Objekts
+      // Explosionsversatz im Roboter (cm), umgerechnet in die lokalen Koordinaten des Elternteils (gedreht, skaliert)
       var worldOff = new THREE.Vector3(off[0] + dir.x * (part.out || 0), off[1] + (part.up || 0), off[2] + dir.z * (part.out || 0));
-      o.userData = { part: part.id, base: o.position.clone(), off: worldOff.divideScalar(100), hl: 0, op: 1 };
+      var toLocal = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().multiplyMatrices(toRobot, o.parent.matrixWorld)).invert();
+      o.userData = { part: part.id, base: o.position.clone(), off: worldOff.applyMatrix3(toLocal), hl: 0, op: 1 };
       meshes.push(o);
       (groups[part.id] = groups[part.id] || []).push(o);
     });

@@ -43,6 +43,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="/modell/pinguin.js"></script>
 <script>
 (function () {
   /* Ablauf (Sekunden):
@@ -86,16 +87,14 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
 
   /* ---------- Bauteile ---------- */
   var PARTS = [
-    { id: 'ultra', match: /ultraschall/, name: 'Ultraschallsensoren', up: 11, out: 4 },
-    { id: 'ir', match: /ir_?platine/, name: 'IR-Ballsensor', up: 3 },
-    { id: 'main', match: /mainboard/, name: 'Mainboard', up: 16 },
-    { id: 'deck', match: /akkuwanne|rohr_unten|e2_deck/, up: 7 },
-    { id: 'akku', match: /akku/, name: 'Akku', up: 7, off: [-14, 0, 0] },
-    { id: 'henkel', match: /henkel/, up: 21 },
-    { id: 'rods', match: /gewindestange|mutter|scheibe/, up: 30 },
-    { id: 'wheels', match: /rad_nabe|rad_rollen/, name: 'Omni-Räder', out: 7 },
-    { id: 'motors', match: /getriebe|welle|motor_/, name: 'Motoren & Getriebe', out: 3 },
-    { id: 'mulde', match: /ballmulde/, name: 'Ballmulde', out: 5 },
+    { id: 'ultra', match: /^wandler/, name: 'Ultraschallsensoren', up: 9, out: 4 },
+    { id: 'ir', match: /^dioden/, name: 'IR-Ballsensor', up: 4 },
+    { id: 'main', match: /^platinen/, name: 'Platinen', up: 13 },
+    { id: 'akku', match: /^akku/, name: 'Akku', up: 6, off: [10, 0, 0] },
+    { id: 'rods', match: /^klein/, up: 16 },
+    { id: 'wheels', match: /^rad_/, name: 'Omni-Räder', out: 7 },
+    { id: 'motors', match: /^metall/, name: 'Motoren & Getriebe', out: 4 },
+    { id: 'mulde', match: /^mulde/, name: 'Ballmulde', out: 6 },
     { id: 'frame', match: /./, up: 0 }
   ];
   var SHOW = ['wheels', 'motors', 'ir', 'ultra', 'main', 'akku'], SHOW_A = 7.7, SHOW_SLOT = 0.72;
@@ -260,28 +259,27 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
 
   /* ---------- Modell ---------- */
   new THREE.GLTFLoader().load('/modell/Roboter.glb', function (gltf) {
-    var root = gltf.scene;
+    var root = prepPinguin(gltf.scene);   // vorne (Ballmulde) = +x
+    root.updateMatrixWorld(true);
     var all = new THREE.Box3().setFromObject(root), mid = all.getCenter(new THREE.Vector3());
-    var mb = new THREE.Box3();
-    root.traverse(function (o) { if (o.isMesh && /ballmulde/.test((o.name || '').toLowerCase())) mb.expandByObject(o); });
-    var front = mb.isEmpty() ? new THREE.Vector3(1, 0, 0) : mb.getCenter(new THREE.Vector3()).sub(mid);
-    var holder = new THREE.Group(); holder.rotation.y = Math.atan2(front.z, front.x);   // Ballmulde nach +x
+    var holder = new THREE.Group();
     root.position.set(-mid.x, -all.min.y, -mid.z);
     holder.add(root);
     var copy = holder.clone(true);
-    root.updateMatrixWorld(true);
+    holder.updateMatrixWorld(true);
     var tmp = new THREE.Box3(), c = new THREE.Vector3();
     root.traverse(function (o) {
       if (!o.isMesh) return;
       o.castShadow = true;
       var part = PARTS.filter(function (p) { return p.match.test((o.name || '').toLowerCase()); })[0];
       o.material = o.material.clone(); o.material.emissive = new THREE.Color(0);
-      tmp.setFromObject(o); tmp.getCenter(c);
+      tmp.setFromObject(part.id === 'wheels' ? o.parent : o); tmp.getCenter(c);
       var dir = new THREE.Vector3(c.x, 0, c.z); dir.length() > 0.005 ? dir.normalize() : dir.set(0, 0, 0);
       var off = part.off || [0, 0, 0];
+      // Versatz in m im Roboter, umgerechnet in die lokalen Koordinaten des Elternteils (gedreht); Stangen nicht aus dem Bild
+      var toLocal = new THREE.Matrix3().setFromMatrix4(o.parent.matrixWorld).invert();
       o.userData = { part: part.id, base: o.position.clone(),
-        // Stangen und Griff nicht aus dem Bild fliegen lassen
-        off: new THREE.Vector3(off[0] + dir.x * (part.out || 0), off[1] + Math.min(part.up || 0, 16), off[2] + dir.z * (part.out || 0)).divideScalar(100) };
+        off: new THREE.Vector3(off[0] + dir.x * (part.out || 0), off[1] + Math.min(part.up || 0, 16), off[2] + dir.z * (part.out || 0)).divideScalar(100).applyMatrix3(toLocal) };
       meshes.push(o); (groups[part.id] = groups[part.id] || []).push(o);
     });
     copy.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
