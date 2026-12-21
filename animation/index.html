@@ -87,15 +87,17 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
 
   /* ---------- Bauteile ---------- */
   var PARTS = [
-    { id: 'ultra', match: /^wandler/, name: 'Ultraschallsensoren', up: 9, out: 4 },
-    { id: 'ir', match: /^dioden/, name: 'IR-Ballsensor', up: 4 },
-    { id: 'main', match: /^platinen/, name: 'Platinen', up: 13 },
-    { id: 'akku', match: /^akku/, name: 'Akku', up: 6, off: [10, 0, 0] },
-    { id: 'rods', match: /^klein/, up: 16 },
-    { id: 'wheels', match: /^rad_/, name: 'Omni-Räder', out: 7 },
-    { id: 'motors', match: /^metall/, name: 'Motoren & Getriebe', out: 4 },
-    { id: 'mulde', match: /^mulde/, name: 'Ballmulde', out: 6 },
-    { id: 'frame', match: /./, up: 0 }
+    { id: 'ultra', match: /^ultraschall/, name: 'Ultraschallsensoren', up: 9 },
+    { id: 'ir', match: /^ir_/, name: 'IR-Ballsensor', up: 6 },
+    { id: 'main', match: /^mainboard/, name: 'Mainboard', up: 12 },
+    { id: 'deck', match: /^deck/, up: 9 },
+    { id: 'henkel', match: /^henkel/, up: 15 },
+    { id: 'akku', match: /^akku/, name: 'Akku', up: 4.5 },
+    { id: 'rods', match: /^gewindestange/ },
+    { id: 'wheels', match: /^rad_/, name: 'Omni-Räder', out: 6 },
+    { id: 'motors', match: /^motor/, name: 'Motoren' },
+    { id: 'mulde', match: /^mulde/, off: [6, 0, 0] },
+    { id: 'frame', match: /./ }
   ];
   var SHOW = ['wheels', 'motors', 'ir', 'ultra', 'main', 'akku'], SHOW_A = 7.7, SHOW_SLOT = 0.72;
   function byName(id) { return PARTS.filter(function (p) { return p.id === id; })[0].name; }
@@ -276,10 +278,10 @@ iframe { width: 100%; height: 100%; border: 0; display: block; pointer-events: n
       tmp.setFromObject(part.id === 'wheels' ? o.parent : o); tmp.getCenter(c);
       var dir = new THREE.Vector3(c.x, 0, c.z); dir.length() > 0.005 ? dir.normalize() : dir.set(0, 0, 0);
       var off = part.off || [0, 0, 0];
-      // Versatz in m im Roboter, umgerechnet in die lokalen Koordinaten des Elternteils (gedreht); Stangen nicht aus dem Bild
+      // Versatz in m im Roboter, umgerechnet in die lokalen Koordinaten des Elternteils (gedreht)
       var toLocal = new THREE.Matrix3().setFromMatrix4(o.parent.matrixWorld).invert();
       o.userData = { part: part.id, base: o.position.clone(),
-        off: new THREE.Vector3(off[0] + dir.x * (part.out || 0), off[1] + Math.min(part.up || 0, 16), off[2] + dir.z * (part.out || 0)).divideScalar(100).applyMatrix3(toLocal) };
+        off: new THREE.Vector3(off[0] + dir.x * (part.out || 0), off[1] + (part.up || 0), off[2] + dir.z * (part.out || 0)).divideScalar(100).applyMatrix3(toLocal) };
       meshes.push(o); (groups[part.id] = groups[part.id] || []).push(o);
     });
     copy.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
