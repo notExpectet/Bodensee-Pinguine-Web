@@ -13,12 +13,12 @@
 
 ## Unser Roboter
 
-Selbst konstruiert und 3D-gedruckt, elf Baugruppen:
-- Drei Motoren mit Getriebe im 120-Grad-Abstand und Omni-Räder: fährt in jede Richtung, auch seitwärts
-- IR-Ballsensor: erkennt die Richtung des Infrarot-Balls
-- Vier Ultraschallsensoren: messen Abstände zu den Wänden und bestimmen so die Position auf dem Feld
-- Mainboard mit Mikrocontroller, Akku in der Mitte für tiefen Schwerpunkt
-- Ballmulde zum Führen des Balls, Tragegriff laut Regelwerk
+Selbst konstruiert und 3D-gedruckt (CAD-Stand 15.11.2026):
+- Drei Faulhaber-Motoren mit 15:1-Getriebe im 120-Grad-Abstand und 50-mm-Omni-Räder: fährt in jede Richtung, auch seitwärts
+- IR-Ballsensor: ein Ring aus Infrarot-Sensoren erkennt die Richtung des Balls
+- Vier SRF08-Ultraschallsensoren: messen Abstände zu den Wänden und bestimmen so die Position auf dem Feld
+- Teensy 4.0 als Mikrocontroller, Lagesensor BNO085, Akku mittig für tiefen Schwerpunkt
+- Ballmulde zum Führen des Balls
 
 ## Seiten
 
